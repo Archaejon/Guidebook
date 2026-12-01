@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import { ConfirmDialog } from './ui';
 import { inviteLink, listSharedWorkspaces } from '../lib/collab/invite';
 import { formatDate } from '../lib/utils';
+import { BUILD_ID, shortBuild } from '../lib/buildInfo';
 
 /**
  * Settings → Collaborate. In the personal workspace: start a shared project and
@@ -76,7 +77,15 @@ export function CollaborateSection() {
             {collab?.peers.length ? (
               <ul className="collab-peers">
                 {collab.peers.map((peer) => (
-                  <li key={peer.id}>{peer.name}</li>
+                  <li key={peer.id}>
+                    <strong>{peer.name}</strong>
+                    {peer.where ? <span> · {peer.where}</span> : null}
+                    {peer.compatibility === 'incompatible' ? (
+                      <small className="danger-text"> · not syncing: different app version, both reload</small>
+                    ) : peer.compatibility === 'different-build' ? (
+                      <small className="muted"> · on {shortBuild(peer.build)}, you are on {shortBuild(BUILD_ID)}; whoever is older should reload</small>
+                    ) : null}
+                  </li>
                 ))}
               </ul>
             ) : (

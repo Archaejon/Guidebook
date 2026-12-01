@@ -174,6 +174,26 @@ export async function saveProject(project: Project): Promise<string> {
   return savedAt;
 }
 
+/**
+ * Saves the project synchronously, for the moment a page is closing.
+ *
+ * `pagehide` gives no time for an IndexedDB transaction to commit, so the async
+ * save started there can be cut off and lose the last edits. localStorage writes
+ * before the handler returns. The copy is stamped like any other save, so the
+ * next load's `newestCopy` prefers it over an older IndexedDB record. It can
+ * still fail on a project too large for localStorage's quota, so this reports
+ * whether it landed rather than throwing.
+ */
+export function saveProjectNow(project: Project): boolean {
+  try {
+    const stamped: Project = { ...project, meta: { ...project.meta, lastSavedAt: nextSavedAt() } };
+    localStorage.setItem(LS_KEY, JSON.stringify(stamped));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function clearProject(): Promise<void> {
   try {
     await idbDelete('state', STATE_KEY);

@@ -8,6 +8,7 @@ import {
   listSnapshots,
   loadProject,
   saveProject,
+  saveProjectNow,
 } from './lib/storage';
 import { now, uid } from './lib/factory';
 import { restoreRecord, trashRecord } from './lib/trash';
@@ -76,6 +77,10 @@ interface StoreValue {
   switchWorkspace: (room: string | null) => void;
   /** Forgets a shared project on this browser and deletes its local copy. */
   leaveSharedProject: (room: string) => Promise<void>;
+  /** Tells collaborators where this person is in the app (a page heading). */
+  reportWhere: (where: string) => void;
+  /** Saves pending work, then reloads the page (to pick up a new version). */
+  reloadApp: () => Promise<void>;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -204,6 +209,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const dirtyRef = useRef(false);
+  const projectRef = useRef<Project | null>(null);
+  projectRef.current = project;
   const skipSaveRef = useRef(true);
   const saveTimer = useRef<number | null>(null);
   // Fixed for the life of the page: switching workspace reloads.
@@ -354,6 +361,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (dirtyRef.current) {
+        // Synchronous first: the page may be gone before an async write commits.
+        saveProjectNow(project);
         void saveProject(project);
       }
     };
@@ -588,6 +597,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     reloadInto();
   }, []);
 
+  const reportWhere = useCallback((where: string) => {
+    sessionRef.current?.setWhere(where);
+  }, []);
+
+  const reloadApp = useCallback(async () => {
+    if (sessionRef.current) await sessionRef.current.persist();
+    else if (dirtyRef.current) {
+      try {
+        if (projectRef.current) await saveProject(projectRef.current);
+      } catch {
+        // The pagehide fallback below still writes localStorage.
+      }
+    }
+    window.location.reload();
+  }, []);
+
   const value = useMemo<StoreValue>(
     () => ({
       project,
@@ -620,6 +645,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       startSharedProject,
       switchWorkspace,
       leaveSharedProject,
+      reportWhere,
+      reloadApp,
     }),
     [
       project,
@@ -652,6 +679,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       startSharedProject,
       switchWorkspace,
       leaveSharedProject,
+      reportWhere,
+      reloadApp,
     ],
   );
 

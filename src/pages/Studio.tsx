@@ -726,6 +726,7 @@ function StudioEditor({ doc }: { doc: ManuscriptDoc }) {
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Untitled"
               aria-label="Document title"
+              data-page-title
             />
             <div className="studio-doc-actions">
               <span className={`editor-save ${savedState === 'saving' ? 'dirty' : ''}`}>

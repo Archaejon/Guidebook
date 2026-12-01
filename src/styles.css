@@ -2100,8 +2100,8 @@ mark { background: #f1e2b8; color: var(--ink); padding: 0 1px; }
 .collab-banner p { margin: 0; font-size: 12px; line-height: 1.55; max-width: 900px; }
 .invite-box { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
 .invite-box input { flex: 1 1 260px; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
-.collab-peers { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
-.collab-peers li { font-size: 12px; padding: 3px 9px; border: 1px solid var(--line); }
+.collab-peers { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.collab-peers li { font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); }
 .workspace-list { display: flex; flex-direction: column; gap: 6px; }
 .workspace-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); flex-wrap: wrap; }
 .workspace-row.current { border-color: var(--line-strong); }

@@ -1,6 +1,17 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { execFileSync } from 'node:child_process';
 import { PAGES_BASE } from './scripts/pages-base.mjs';
+
+/** The commit being built, for `src/lib/buildInfo.ts` and `deploy.txt`. */
+function buildId(): string {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    return 'dev';
+  }
+}
 
 // Development and ordinary builds are served from the domain root. The
 // `pages` mode is for GitHub Pages, which publishes this repository as a
@@ -9,6 +20,7 @@ import { PAGES_BASE } from './scripts/pages-base.mjs';
 // reads the same value.
 export default defineConfig(({ mode }) => ({
   base: mode === 'pages' ? PAGES_BASE : '/',
+  define: { __BUILD_ID__: JSON.stringify(buildId()) },
   plugins: [react()],
   server: { host: '127.0.0.1', port: 5173 },
   build: {

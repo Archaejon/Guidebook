@@ -1,30 +1,44 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { Route, Routes, Link } from 'react-router-dom';
 import { Layout } from './components/Layout';
-import { HomePage } from './pages/Home';
-import { GuidePage, DomainPage, SectionPage, AllMethodsPage } from './pages/Guide';
-import { MethodPage } from './pages/MethodPage';
-import { MethodEditorPage } from './pages/MethodEditor';
-import { StudioOverviewPage, StudioDocumentPage } from './pages/Studio';
-import { ResearchPage } from './pages/Research';
-import { SourceDetailPage } from './pages/SourceDetail';
-import { ResearchEditorPage } from './pages/ResearchEditor';
-import { NoteEditorPage } from './pages/NoteEditor';
-import { ConnectionsPage } from './pages/Connections';
-import { ExperimentsPage, ExperimentDetailPage } from './pages/Experiments';
-import { ScalesPage } from './pages/Scales';
-import { SearchPage } from './pages/SearchPage';
-import { InboxPage } from './pages/Inbox';
-import { SettingsPage } from './pages/Settings';
-import { ReaderPage } from './pages/Reader';
-import { JoinPage } from './pages/Join';
-import {
-  EditionLandingPage,
-  EditionDomainPage,
-  EditionSectionPage,
-  EditionMethodPage,
-  EditionChapterPage,
-} from './pages/Edition';
+
+/**
+ * Pages load on demand, each in its own chunk. A reader opening /read gets the
+ * edition pages without the studio's editors, and a writer gets each editor the
+ * first time they open it. `page()` adapts a named export to `React.lazy`.
+ */
+function page<M>(load: () => Promise<M>, name: keyof M) {
+  return lazy(async () => ({ default: (await load())[name] as unknown as ComponentType }));
+}
+
+const HomePage = page(() => import('./pages/Home'), 'HomePage');
+const GuidePage = page(() => import('./pages/Guide'), 'GuidePage');
+const DomainPage = page(() => import('./pages/Guide'), 'DomainPage');
+const SectionPage = page(() => import('./pages/Guide'), 'SectionPage');
+const AllMethodsPage = page(() => import('./pages/Guide'), 'AllMethodsPage');
+const MethodPage = page(() => import('./pages/MethodPage'), 'MethodPage');
+const MethodEditorPage = page(() => import('./pages/MethodEditor'), 'MethodEditorPage');
+const StudioOverviewPage = page(() => import('./pages/Studio'), 'StudioOverviewPage');
+const StudioDocumentPage = page(() => import('./pages/Studio'), 'StudioDocumentPage');
+const ResearchPage = page(() => import('./pages/Research'), 'ResearchPage');
+const SourceDetailPage = page(() => import('./pages/SourceDetail'), 'SourceDetailPage');
+const ResearchEditorPage = page(() => import('./pages/ResearchEditor'), 'ResearchEditorPage');
+const NoteEditorPage = page(() => import('./pages/NoteEditor'), 'NoteEditorPage');
+const ConnectionsPage = page(() => import('./pages/Connections'), 'ConnectionsPage');
+const ExperimentsPage = page(() => import('./pages/Experiments'), 'ExperimentsPage');
+const ExperimentDetailPage = page(() => import('./pages/Experiments'), 'ExperimentDetailPage');
+const ScalesPage = page(() => import('./pages/Scales'), 'ScalesPage');
+const SearchPage = page(() => import('./pages/SearchPage'), 'SearchPage');
+const InboxPage = page(() => import('./pages/Inbox'), 'InboxPage');
+const SettingsPage = page(() => import('./pages/Settings'), 'SettingsPage');
+const ReaderPage = page(() => import('./pages/Reader'), 'ReaderPage');
+const JoinPage = page(() => import('./pages/Join'), 'JoinPage');
+const EditionLandingPage = page(() => import('./pages/Edition'), 'EditionLandingPage');
+const EditionDomainPage = page(() => import('./pages/Edition'), 'EditionDomainPage');
+const EditionSectionPage = page(() => import('./pages/Edition'), 'EditionSectionPage');
+const EditionMethodPage = page(() => import('./pages/Edition'), 'EditionMethodPage');
+const EditionChapterPage = page(() => import('./pages/Edition'), 'EditionChapterPage');
+
 import { EmptyState } from './components/ui';
 import { RouteTitle } from './components/RouteTitle';
 import { useStore } from './store';
@@ -35,20 +49,22 @@ import { useStore } from './store';
  * link opened on a cold start would briefly (or permanently) see seed data and
  * report the record as missing.
  */
+function Loading({ label }: { label: string }) {
+  return (
+    <div className="workspace-loading" role="status" aria-live="polite">
+      <div className="workspace-loading-mark">
+        <span />
+        <span />
+        <span />
+      </div>
+      <p>{label}</p>
+    </div>
+  );
+}
+
 function WorkspaceGate({ children }: { children: ReactNode }) {
   const { ready } = useStore();
-  if (!ready) {
-    return (
-      <div className="workspace-loading" role="status" aria-live="polite">
-        <div className="workspace-loading-mark">
-          <span />
-          <span />
-          <span />
-        </div>
-        <p>Opening your library…</p>
-      </div>
-    );
-  }
+  if (!ready) return <Loading label="Opening your library…" />;
   return <>{children}</>;
 }
 
@@ -69,6 +85,7 @@ export default function App() {
   return (
     <WorkspaceGate>
       <RouteTitle />
+      <Suspense fallback={<Loading label="Opening…" />}>
       <Routes>
       {/**
        * The public edition renders the committed content file, not this
@@ -87,6 +104,7 @@ export default function App() {
         path="*"
         element={
           <Layout>
+            <Suspense fallback={<Loading label="Opening…" />}>
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/guide" element={<GuidePage />} />
@@ -110,10 +128,12 @@ export default function App() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            </Suspense>
           </Layout>
         }
       />
       </Routes>
+      </Suspense>
     </WorkspaceGate>
   );
 }

@@ -2,6 +2,8 @@ import * as Y from 'yjs';
 import { joinRoom, type Room } from 'trystero/nostr';
 import { loadRoomState, saveRoomState } from '../storage';
 import type { SharedWorkspace } from './invite';
+import { BUILD_ID } from '../buildInfo';
+import { COLLAB_PROTOCOL, cleanName, cleanWhere, compatibility, type Compatibility, type PeerHello } from './protocol';
 
 /**
  * One open shared workspace: its Yjs document, its local copy on disk, and the
@@ -26,6 +28,12 @@ export type CollabStatus = 'connecting' | 'connected' | 'offline';
 export interface CollabPeer {
   id: string;
   name: string;
+  /** Their build, when they said; undefined for builds older than the check. */
+  build?: string;
+  /** 'incompatible' peers exchange no edits until both sides reload. */
+  compatibility: Compatibility;
+  /** Where they are in the app, such as a chapter title. */
+  where: string;
 }
 
 export interface CollabState {
@@ -33,6 +41,9 @@ export interface CollabState {
   peers: CollabPeer[];
   persistFailed: boolean;
 }
+
+/** What this build sends. Incoming hellos are read as `PeerHello`: untrusted. */
+type HelloMessage = { name: string; build: string; protocol: number; where: string };
 
 const APP_ID = 'guidebook-for-the-future/collab-v1';
 const RESYNC_MS = 20_000;
@@ -48,7 +59,8 @@ function bytes(data: unknown): Uint8Array {
 export class CollabSession {
   readonly doc = new Y.Doc();
   private room: Room | null = null;
-  private peers = new Map<string, string>();
+  private peers = new Map<string, CollabPeer>();
+  private where = '';
   private status: CollabStatus = 'connecting';
   private listeners = new Set<(state: CollabState) => void>();
   private resyncTimer: number | null = null;
@@ -83,9 +95,15 @@ export class CollabSession {
 
     const updates = room.makeAction<Uint8Array>('update');
     const vectors = room.makeAction<Uint8Array>('vector');
-    const hello = room.makeAction<{ name: string }>('hello');
+    const hello = room.makeAction<HelloMessage>('hello');
+    const presence = room.makeAction<{ where: string }>('presence');
+    const blocked = (peerId: string) => this.peers.get(peerId)?.compatibility === 'incompatible';
+    const syncTargets = () => [...this.peers.values()].filter((p) => p.compatibility !== 'incompatible').map((p) => p.id);
+    const myHello = (): HelloMessage => ({ name: this.name(), build: BUILD_ID, protocol: COLLAB_PROTOCOL, where: this.where });
 
-    updates.onMessage = (data) => {
+    updates.onMessage = (data, { peerId }) => {
+      // An incompatible build's edits would write a shape this build misreads.
+      if (blocked(peerId)) return;
       try {
         Y.applyUpdate(this.doc, bytes(data), 'remote');
       } catch {
@@ -93,6 +111,7 @@ export class CollabSession {
       }
     };
     vectors.onMessage = (data, { peerId }) => {
+      if (blocked(peerId)) return;
       try {
         const missing = Y.encodeStateAsUpdate(this.doc, bytes(data));
         void updates.send(missing, { target: peerId });
@@ -101,16 +120,37 @@ export class CollabSession {
       }
     };
     hello.onMessage = (data, { peerId }) => {
-      const name = typeof data?.name === 'string' ? data.name.trim().slice(0, 40) : '';
-      this.peers.set(peerId, name || 'A collaborator');
+      const info: PeerHello = data && typeof data === 'object' ? (data as PeerHello) : {};
+      const previous = this.peers.get(peerId);
+      const peer: CollabPeer = {
+        id: peerId,
+        name: cleanName(info.name),
+        build: typeof info.build === 'string' ? info.build.slice(0, 40) : undefined,
+        compatibility: compatibility(BUILD_ID, info),
+        where: cleanWhere(info.where),
+      };
+      this.peers.set(peerId, peer);
+      // Once a peer is known to be compatible, catch up with it straight away.
+      if (peer.compatibility !== 'incompatible' && previous?.compatibility !== peer.compatibility) {
+        void vectors.send(Y.encodeStateVector(this.doc), { target: peerId });
+      }
+      this.emit();
+    };
+    presence.onMessage = (data, { peerId }) => {
+      const peer = this.peers.get(peerId);
+      if (!peer) return;
+      this.peers.set(peerId, { ...peer, where: cleanWhere(data?.where) });
       this.emit();
     };
 
     room.onPeerJoin = (peerId) => {
-      this.peers.set(peerId, this.peers.get(peerId) ?? 'A collaborator');
+      // Until their hello arrives, a new peer counts as compatible: builds from
+      // before the version check never send one, and they share protocol 1.
+      this.peers.set(peerId, this.peers.get(peerId) ?? { id: peerId, name: 'A collaborator', compatibility: 'different-build', where: '' });
       this.setStatus('connected');
+      // Hello first: a peer reads our build before any edit of ours can reach it.
+      void hello.send(myHello(), { target: peerId });
       void vectors.send(Y.encodeStateVector(this.doc), { target: peerId });
-      void hello.send({ name: this.name() }, { target: peerId });
     };
     room.onPeerLeave = (peerId) => {
       this.peers.delete(peerId);
@@ -118,13 +158,18 @@ export class CollabSession {
     };
 
     this.sendUpdate = (update) => {
-      if (this.peers.size) void updates.send(update);
+      const targets = syncTargets();
+      if (targets.length) void updates.send(update, { target: targets });
     };
     this.sendHello = () => {
-      if (this.peers.size) void hello.send({ name: this.name() });
+      if (this.peers.size) void hello.send(myHello());
+    };
+    this.sendPresence = () => {
+      if (this.peers.size) void presence.send({ where: this.where });
     };
     this.resyncTimer = window.setInterval(() => {
-      if (this.peers.size) void vectors.send(Y.encodeStateVector(this.doc));
+      const targets = syncTargets();
+      if (targets.length) void vectors.send(Y.encodeStateVector(this.doc), { target: targets });
     }, RESYNC_MS);
     this.setStatus(this.peers.size ? 'connected' : 'connecting');
   }
@@ -134,8 +179,17 @@ export class CollabSession {
     this.sendHello();
   }
 
+  /** Tells connected peers where this person is in the app. */
+  setWhere(where: string): void {
+    const next = cleanWhere(where);
+    if (next === this.where) return;
+    this.where = next;
+    this.sendPresence();
+  }
+
   private sendUpdate: (update: Uint8Array) => void = () => {};
   private sendHello: () => void = () => {};
+  private sendPresence: () => void = () => {};
   /** Set when a save to this browser's storage fails; the store shows it. */
   persistFailed = false;
 
@@ -176,6 +230,7 @@ export class CollabSession {
     this.resyncTimer = null;
     this.sendUpdate = () => {};
     this.sendHello = () => {};
+    this.sendPresence = () => {};
     const room = this.room;
     this.room = null;
     this.peers.clear();
@@ -192,7 +247,7 @@ export class CollabSession {
   state(): CollabState {
     return {
       status: this.status,
-      peers: [...this.peers].map(([id, name]) => ({ id, name })),
+      peers: [...this.peers.values()],
       persistFailed: this.persistFailed,
     };
   }

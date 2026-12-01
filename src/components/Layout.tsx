@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store';
 import { Icon, type IconName } from './Icon';
 import { relativeTime } from '../lib/utils';
+import { BUILD_ID, parseDeployFile } from '../lib/buildInfo';
 import { ToastHost } from './ui';
 
 const primaryNav: { to: string; label: string; icon: IconName; end?: boolean }[] = [
@@ -74,7 +75,7 @@ function CollabIndicator() {
     status === 'offline'
       ? 'Offline: changes will sync when you reconnect'
       : peers.length
-        ? `With ${peers.map((p) => p.name).join(', ')}`
+        ? `With ${peers.map((p) => (p.where ? `${p.name} (${p.where})` : p.name)).join(', ')}`
         : 'Waiting for collaborators';
   return (
     <Link to="/settings#collaborate" className={`collab-indicator collab-${peers.length ? 'connected' : status}`}>
@@ -106,6 +107,19 @@ function CollabBanner() {
       </div>
     );
   }
+  const stuck = (collab?.peers ?? []).filter((p) => p.compatibility === 'incompatible');
+  if (stuck.length) {
+    return (
+      <div className="save-warning" role="alert">
+        <Icon name="alert" size={16} />
+        <p>
+          <strong>Not syncing with {stuck.map((p) => p.name).join(', ')}.</strong> You are on versions of the app that
+          store shared projects differently. Edits on each side are kept, and they merge once you both reload this page
+          to get the latest version.
+        </p>
+      </div>
+    );
+  }
   if (!awaitingFirstSync) return null;
   return (
     <div className="collab-banner" role="status" aria-live="polite">
@@ -113,6 +127,78 @@ function CollabBanner() {
       <p>
         <strong>Waiting for “{shared.name}” to arrive.</strong> The project comes directly from whoever invited you, so
         they need to have the app open too. It appears here as soon as you are connected.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Tells collaborators which page this person is on: the page part of the tab
+ * title, which `RouteTitle` keeps in step with the page heading. Following the
+ * title rather than reading the heading on a timer means a page that loads on
+ * demand still reports the right place once it appears.
+ */
+function PresenceReporter() {
+  const { shared, reportWhere } = useStore();
+  useEffect(() => {
+    if (!shared) return;
+    const report = () => reportWhere(document.title.split(' — ')[0]);
+    report();
+    const title = document.querySelector('title');
+    if (!title) return;
+    const observer = new MutationObserver(report);
+    observer.observe(title, { childList: true, characterData: true, subtree: true });
+    return () => observer.disconnect();
+  }, [shared, reportWhere]);
+  return null;
+}
+
+const UPDATE_CHECK_MS = 15 * 60 * 1000;
+
+/**
+ * On the deployed site, notices when a newer build has been published. The
+ * site redeploys on every push, and a tab left open for days would otherwise
+ * keep running old code, which matters most in a shared project.
+ *
+ * It reads `deploy.txt` (written by the Pages build) on load, every 15 minutes,
+ * and whenever the tab becomes visible again; nothing else is requested.
+ */
+function UpdateNotice() {
+  const { reloadApp } = useStore();
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'pages' || BUILD_ID === 'dev') return;
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const response = await fetch(`${import.meta.env.BASE_URL}deploy.txt`, { cache: 'no-store' });
+        if (!response.ok) return;
+        const commit = parseDeployFile(await response.text());
+        if (!cancelled && commit && commit !== BUILD_ID) setLatest(commit);
+      } catch {
+        // Offline or blocked: try again later.
+      }
+    };
+    const first = window.setTimeout(check, 5000);
+    const timer = window.setInterval(check, UPDATE_CHECK_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+  if (!latest) return null;
+  return (
+    <div className="collab-banner" role="status" aria-live="polite">
+      <Icon name="spark" size={16} />
+      <p>
+        <strong>A new version of the Guidebook is available.</strong> Reload to get it; your work is saved first.{' '}
+        <button className="text-button small" onClick={() => void reloadApp()}>Reload now</button>
       </p>
     </div>
   );
@@ -269,6 +355,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <main className="focus-main" id="main">
           <SaveWarning />
           <CollabBanner />
+          <UpdateNotice />
+          <PresenceReporter />
           {children}
         </main>
         <ToastHost />
@@ -313,6 +401,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <main className="main-content" id="main" tabIndex={-1}>
         <SaveWarning />
         <CollabBanner />
+        <UpdateNotice />
+        <PresenceReporter />
         {children}
       </main>
 

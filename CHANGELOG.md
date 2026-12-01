@@ -58,6 +58,16 @@ when the stored shape changes, together with a migration.
 - The edition file format moved to **version 2** for manuscript documents. An
   older file is refused by the build with an instruction to regenerate, rather
   than served silently without its chapters.
+- **Version check between collaborators.** Each browser in a shared project
+  sends its build and sync format when it connects. Different builds keep
+  syncing, and Settings says who should reload. A different sync format pauses
+  edits between those two people, with a banner, until both reload, so a tab
+  left open on an old version cannot write an outdated shape into the shared
+  project.
+- **Where collaborators are.** The sidebar and Settings show the page each
+  collaborator has open.
+- **New-version notice.** The deployed site checks `deploy.txt` periodically and
+  offers a reload, saving pending work first, when a newer build is live.
 
 ### Changed
 
@@ -83,6 +93,14 @@ when the stored shape changes, together with a migration.
   the `pages`-branch publisher (`scripts/publish-pages.mjs`,
   `scripts/deploy-pages.sh`) and the Codeberg-only `_redirects` file are gone;
   `404.html` handles deep links.
+- **Pages load on demand.** Every page is its own chunk, so the code every
+  visitor downloads went from 443 kB to 147 kB (120 kB to 49 kB gzipped), and
+  `/read` no longer ships the studio's editors.
+- **Import checks the file before touching anything.** A file that is not a
+  backup, comes from a newer project format, or has a damaged list (a
+  non-record, or two records sharing an id) is refused with a message saying
+  which, before a backup point is taken or the project is replaced. A good
+  import reports what it brought in.
 
 ### Fixed
 
@@ -102,7 +120,22 @@ when the stored shape changes, together with a migration.
   links, so `javascript:`, `data:`, `mailto:` and `//host` targets render as the
   text written. The standalone export no longer links site-relative paths it
   cannot resolve.
+- **The last edits survive closing the tab.** The save on `pagehide` now writes
+  localStorage synchronously as well, because an IndexedDB write started there
+  can be cut off before it commits. The next load already prefers the newest
+  stored copy.
+- **Tab titles.** The title follows the page heading for a few seconds after
+  navigation instead of reading it once, so pages that load on demand get
+  theirs. A manuscript document's tab is now named after the document (its
+  title is an editable field, which the title used to miss), and collaborators
+  see the chapter you have open.
 
+### Security
+
+- `react-router-dom` 7.18.4 → 7.18.5, clearing two high-severity advisories
+  (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj). Both concern server rendering and
+  data loading, which this browser-only app does not use, but CI's
+  `npm audit --omit=dev` would have failed on them.
 
 ## [1.0.0] — 2026-10-21
 

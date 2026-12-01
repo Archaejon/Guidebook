@@ -62,6 +62,10 @@ The suite lives in `src/lib/__tests__` and covers the pure logic only — select
 - Because the tests live under `src/`, `tsc` typechecks them too, and `noUnusedLocals` applies. An unused import in a test fails the build.
 - There is no browser or component testing yet, and `store.tsx` (update semantics, snapshot handling, migrations, the wiring around trash and shared projects) is still verified by hand. The sync session (`src/lib/collab/session.ts`) needs two browsers and the network, so it is tested by hand too: open the built app on `http://localhost:5174` and `http://127.0.0.1:5174`, which keep separate storage, create a shared project in one, and join from the other. Testing it honestly needs a fake IndexedDB and a DOM environment; if you want to add that, say so in an issue first so the approach can be agreed. The delete/restore rules themselves live in `src/lib/trash.ts` and are covered by `trash.test.ts`.
 
+## Changing what shared projects sync
+
+If you change the layout of the shared Yjs document (`src/lib/collab/bridge.ts`), or a synced record type in a way an older build would misread, bump `COLLAB_PROTOCOL` in `src/lib/collab/protocol.ts` in the same commit. Collaborators on different protocols then stop exchanging edits until both reload, instead of an old tab writing the old shape into everyone's copy. Builds on the same protocol keep syncing.
+
 ## Code conventions
 
 - TypeScript strict mode, with `noUnusedLocals` and `noUnusedParameters` on. Do not silence them with `any` or suppression comments; fix the cause.

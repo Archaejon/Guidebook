@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore, normalizeProject } from '../store';
-import type { Project, Snapshot } from '../types';
+import type { Snapshot } from '../types';
 import { Icon } from '../components/Icon';
 import { ConfirmDialog, PageHeader } from '../components/ui';
 import { CollaborateSection } from '../components/Collaborate';
@@ -14,6 +14,7 @@ import {
   downloadReaderHtml,
 } from '../lib/exports';
 import { manuscriptWords, projectStats } from '../lib/selectors';
+import { describeCounts, readBackup } from '../lib/backup';
 import { formatDateTime } from '../lib/utils';
 
 type ConfirmKind = 'restore' | 'sample' | 'empty' | 'clear' | null;
@@ -46,18 +47,19 @@ export function SettingsPage() {
 
   const importFile = async (file: File) => {
     try {
+      // Check the file before anything else, so a wrong or damaged file costs
+      // nothing: no backup point, no replaced project.
+      const result = readBackup(await file.text());
+      if (!result.ok) {
+        toast(result.error, 'error');
+        return;
+      }
       // Importing replaces the project, so it only proceeds once the current
       // state is stored. createBackup reports the failure itself.
       if (!(await createBackup('Before importing a backup', false))) return;
-      const text = await file.text();
-      const parsed = JSON.parse(text) as { project?: Project; format?: string } | Project;
-      const candidate = 'project' in parsed && parsed.project ? parsed.project : (parsed as Project);
-      if (!candidate || !Array.isArray(candidate.domains) || !Array.isArray(candidate.methods)) {
-        toast('This file does not look like a Guidebook backup.', 'error');
-        return;
-      }
-      await replaceProject(normalizeProject(candidate));
-      toast('Project imported. A backup of the previous state was saved first.', 'success');
+      await replaceProject(normalizeProject(result.project));
+      const summary = describeCounts(result.counts);
+      toast(`Project imported${summary ? `: ${summary}` : ''}. A backup of the previous state was saved first.`, 'success');
     } catch {
       toast('Could not read that file. Check that it is a JSON backup from this app.', 'error');
     } finally {
